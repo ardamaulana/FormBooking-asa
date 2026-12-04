@@ -4,6 +4,15 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Moments Asa — Booking System</title>
+<!-- PWA -->
+<link rel="manifest" href="/manifest.json">
+<meta name="theme-color" content="#0f172a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Form Booking">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/lucide@latest"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -604,12 +613,33 @@ function bookingTable(list,showOrder=true){if(!list.length)return'<div class="te
   return `<tr class="border-b border-slate-100 last:border-0 hover:bg-slate-50/50 transition"><td class="py-3.5 pr-4 font-bold text-slate-800">${esc(b.number||b.id)}</td><td class="py-3.5 pr-4"><span class="font-semibold text-slate-800">${esc(b.name)}</span><div class="text-xs text-slate-400">${esc(b.phone)}</div></td><td class="py-3.5 pr-4">${eventBadge}</td><td class="py-3.5 pr-4 text-slate-600">${esc(b.packageName||'-')}</td><td class="py-3.5 pr-4 text-slate-600">${esc(b.date||'-')}</td><td class="py-3.5 pr-4 font-bold text-slate-900">${rupiah(b.total||0)}</td><td class="py-3.5 pr-4">${refLink}</td><td class="py-3.5 pr-4"><select onchange="changeBookingStatus('${esc(b.id)}',this.value)" class="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white font-medium focus:outline-none focus:border-indigo-500"><option ${b.status==='Menunggu DP'?'selected':''}>Menunggu DP</option><option ${b.status==='DP Diterima'?'selected':''}>DP Diterima</option><option ${b.status==='Booking Confirmed'?'selected':''}>Booking Confirmed</option><option ${b.status==='Persiapan Event'?'selected':''}>Persiapan Event</option><option ${b.status==='Event Berlangsung'?'selected':''}>Event Berlangsung</option><option ${b.status==='Editing'?'selected':''}>Editing</option><option ${b.status==='Revisi'?'selected':''}>Revisi</option><option ${b.status==='Selesai'?'selected':''}>Selesai</option><option ${b.status==='Cancelled'?'selected':''}>Cancelled</option></select></td><td class="py-3.5 whitespace-nowrap">${showOrder?`<button class="primary text-xs py-1.5 px-2.5 mr-1" onclick="openOrderFormat('${esc(b.id)}')">Order</button>`:''}<button class="secondary text-xs py-1.5 px-2.5 text-indigo-600 font-bold" onclick="openInvoiceModal('${esc(b.id)}')">📄 Invoice</button></td></tr>`;
 }).join('')}</tbody></table>`}
 
-function renderBookings(){
- const term=bookingSearchTerm.toLowerCase();
- const filtered=db.bookings.filter(b=>[b.name,b.phone,b.id,b.number,b.packageName,b.eventType].some(v=>String(v||'').toLowerCase().includes(term)));
- document.getElementById('adminContent').innerHTML=`<div class="card"><div class="flex flex-col sm:flex-row gap-3 justify-between sm:items-center pb-4 border-b border-slate-100"><div><b class="text-slate-900 text-lg">Semua Booking</b><p class="text-xs text-slate-400 mt-0.5">Cari client, lalu buat format order atau cetak invoice.</p></div><button class="secondary text-xs py-2" onclick="refreshBookings()">↻ Refresh Data</button></div><div class="mt-4"><label class="label" for="bookingSearch">Cari nama client atau jenis acara</label><div class="relative"><input id="bookingSearch" class="input pl-10" placeholder="Ketik nama, nomor HP, jenis acara, atau ID booking..." value="${esc(bookingSearchTerm)}" oninput="filterBookings(this.value)"><span class="absolute left-3.5 top-3 text-slate-400">⌕</span></div><p class="text-xs text-slate-400 mt-2" id="bookingSearchCount">Menampilkan ${filtered.length} dari ${db.bookings.length} booking</p></div><div class="overflow-x-auto mt-2">${bookingTable(filtered)}</div><div id="orderFormatPanel" class="hidden mt-6"></div></div>`;
+let bookingSort='default', bookingDateFrom='', bookingDateTo='';
+function bookingCreatedTime(b){const t=Date.parse(b.createdAt||'');return isNaN(t)?0:t}
+function bookingCreatedDay(b){
+  const d=new Date(b.createdAt||'');if(isNaN(d))return '';
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 }
-function filterBookings(value){bookingSearchTerm=value;const term=value.toLowerCase();const filtered=db.bookings.filter(b=>[b.name,b.phone,b.id,b.number,b.packageName,b.eventType].some(v=>String(v||'').toLowerCase().includes(term)));const tableWrap=document.querySelector('#adminContent .overflow-x-auto');if(tableWrap)tableWrap.innerHTML=bookingTable(filtered);const count=document.getElementById('bookingSearchCount');if(count)count.textContent=`Menampilkan ${filtered.length} dari ${db.bookings.length} booking`;}
+function getVisibleBookings(){
+  const term=bookingSearchTerm.toLowerCase();
+  let list=db.bookings.filter(b=>[b.name,b.phone,b.id,b.number,b.packageName,b.eventType].some(v=>String(v||'').toLowerCase().includes(term)));
+  if(bookingDateFrom||bookingDateTo){
+    list=list.filter(b=>{const d=bookingCreatedDay(b);if(!d)return false;return(!bookingDateFrom||d>=bookingDateFrom)&&(!bookingDateTo||d<=bookingDateTo)});
+  }
+  const byNumber=(a,b)=>(Number(a.number)||0)-(Number(b.number)||0);
+  if(bookingSort==='newest')list=[...list].sort((a,b)=>(bookingCreatedTime(b)-bookingCreatedTime(a))||byNumber(b,a));
+  else if(bookingSort==='oldest')list=[...list].sort((a,b)=>((bookingCreatedTime(a)||Infinity)-(bookingCreatedTime(b)||Infinity))||byNumber(a,b));
+  else if(bookingSort==='az')list=[...list].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'id',{sensitivity:'base'}));
+  else if(bookingSort==='za')list=[...list].sort((a,b)=>String(b.name||'').localeCompare(String(a.name||''),'id',{sensitivity:'base'}));
+  return list;
+}
+function setBookingSort(v){bookingSort=v;filterBookings(bookingSearchTerm)}
+function setBookingDate(which,v){if(which==='from')bookingDateFrom=v;else bookingDateTo=v;filterBookings(bookingSearchTerm)}
+function resetBookingFilters(){bookingSort='default';bookingDateFrom='';bookingDateTo='';renderBookings()}
+function renderBookings(){
+ const filtered=getVisibleBookings();
+ document.getElementById('adminContent').innerHTML=`<div class="card"><div class="flex flex-col sm:flex-row gap-3 justify-between sm:items-center pb-4 border-b border-slate-100"><div><b class="text-slate-900 text-lg">Semua Booking</b><p class="text-xs text-slate-400 mt-0.5">Cari client, lalu buat format order atau cetak invoice.</p></div><button class="secondary text-xs py-2" onclick="refreshBookings()">↻ Refresh Data</button></div><div class="mt-4"><label class="label" for="bookingSearch">Cari nama client atau jenis acara</label><div class="relative"><input id="bookingSearch" class="input pl-10" placeholder="Ketik nama, nomor HP, jenis acara, atau ID booking..." value="${esc(bookingSearchTerm)}" oninput="filterBookings(this.value)"><span class="absolute left-3.5 top-3 text-slate-400">⌕</span></div><div class="grid sm:grid-cols-4 gap-3 mt-4"><div><label class="label" for="bookingSortSel">Urutkan</label><select id="bookingSortSel" class="input" onchange="setBookingSort(this.value)"><option value="default" ${bookingSort==='default'?'selected':''}>Urutan Default</option><option value="newest" ${bookingSort==='newest'?'selected':''}>Client Terbaru</option><option value="oldest" ${bookingSort==='oldest'?'selected':''}>Client Terlama</option><option value="az" ${bookingSort==='az'?'selected':''}>Nama A – Z</option><option value="za" ${bookingSort==='za'?'selected':''}>Nama Z – A</option></select></div><div><label class="label" for="bookingDateFromIn">Tanggal isi form: dari</label><input id="bookingDateFromIn" type="date" class="input" value="${bookingDateFrom}" onchange="setBookingDate('from',this.value)"></div><div><label class="label" for="bookingDateToIn">Sampai</label><input id="bookingDateToIn" type="date" class="input" value="${bookingDateTo}" onchange="setBookingDate('to',this.value)"></div><div class="flex items-end"><button class="secondary text-xs py-3 w-full" onclick="resetBookingFilters()">Reset Filter</button></div></div><p class="text-xs text-slate-400 mt-2" id="bookingSearchCount">Menampilkan ${filtered.length} dari ${db.bookings.length} booking</p></div><div class="overflow-x-auto mt-2">${bookingTable(filtered)}</div><div id="orderFormatPanel" class="hidden mt-6"></div></div>`;
+}
+function filterBookings(value){bookingSearchTerm=value;const filtered=getVisibleBookings();const tableWrap=document.querySelector('#adminContent .overflow-x-auto');if(tableWrap)tableWrap.innerHTML=bookingTable(filtered);const count=document.getElementById('bookingSearchCount');if(count)count.textContent=`Menampilkan ${filtered.length} dari ${db.bookings.length} booking`;}
 function openOrderFormat(id){
  const b=db.bookings.find(x=>String(x.id)===String(id));if(!b){alert('Data booking tidak ditemukan.');return}
  const panel=document.getElementById('orderFormatPanel');if(!panel)return;
@@ -831,6 +861,15 @@ document.addEventListener('DOMContentLoaded',async()=>{
   try{await loadCloudConfig();await syncBookingsFromSheet();renderServices();}
   catch(err){console.warn('Cloud init:',err);toast('Google Sheets belum tersambung. Data lokal sementara digunakan.')}
 });
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('/sw.js').catch(function (e) {
+      console.warn('SW gagal didaftarkan:', e);
+    });
+  });
+}
 </script>
 </body>
 </html>
